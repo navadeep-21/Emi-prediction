@@ -1,0 +1,157 @@
+# -----------------------------------------------
+# ✅ CELL 1 — Install (if needed) and import libs
+# -----------------------------------------------
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.model_selection import train_test_split
+from sklearn.pipeline import Pipeline
+from sklearn.compose import ColumnTransformer
+from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.impute import SimpleImputer
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+
+print("✅ All libraries imported successfully!")
+# -----------------------------------------------
+# ✅ CELL 2 — Upload Your Dataset
+# -----------------------------------------------
+from google.colab import files
+import io
+
+print("📂 Upload your emi_prediction_dataset.csv file")
+
+uploaded = files.upload()
+file_name = list(uploaded.keys())[0]
+
+df = pd.read_csv(io.BytesIO(uploaded[file_name]))
+print(f"✅ Dataset Loaded: {file_name}")
+print("Shape:", df.shape)
+
+df.head()
+# -----------------------------------------------
+# ✅ CELL 3 — Define Numeric & Categorical Columns
+# -----------------------------------------------
+numeric_cols = [
+    'age', 'years_of_employment', 'monthly_rent', 'family_size', 'dependents',
+    'school_fees', 'college_fees', 'travel_expenses', 'groceries_utilities',
+    'other_monthly_expenses', 'current_emi_amount', 'credit_score',
+    'emergency_fund', 'requested_amount', 'requested_tenure',
+    'monthly_salary', 'bank_balance'
+]
+
+categorical_cols = [
+    'gender', 'marital_status', 'education', 'employment_type',
+    'company_type', 'house_type', 'existing_loans', 'emi_scenario'
+]
+
+print("✅ Numeric columns:", len(numeric_cols))
+print("✅ Categorical columns:", len(categorical_cols))
+# -----------------------------------------------
+# ✅ CELL 4 — Clean categorical & numeric columns
+# -----------------------------------------------
+
+# Convert categorical columns to strings
+for col in categorical_cols:
+    df[col] = df[col].astype(str).replace(['nan', 'NaN', 'None', 'NAN'], 'Unknown')
+
+# Clean numeric columns fully
+for col in numeric_cols:
+    df[col] = pd.to_numeric(df[col], errors='coerce')
+    df[col] = df[col].replace([np.inf, -np.inf], np.nan)
+    df[col] = df[col].fillna(df[col].median())
+
+print("✅ All columns cleaned successfully!")
+df.info()
+# -----------------------------------------------
+# ✅ CELL 5 — Prepare target variables & train-test split
+# -----------------------------------------------
+
+CLASS_TARGET = 'emi_eligibility'
+REG_TARGET = 'max_monthly_emi'
+
+X = df.drop(columns=[CLASS_TARGET, REG_TARGET])
+y_class = df[CLASS_TARGET]
+y_reg = df[REG_TARGET]
+
+# First split train+val and test
+X_temp, X_test, y_class_temp, y_class_test, y_reg_temp, y_reg_test = train_test_split(
+    X, y_class, y_reg, test_size=0.15, random_state=42, stratify=y_class
+)
+
+# Then split train and validation
+X_train, X_val, y_class_train, y_class_val, y_reg_train, y_reg_val = train_test_split(
+    X_temp, y_class_temp, y_reg_temp, test_size=0.1765, random_state=42, stratify=y_class_temp
+)
+
+print("✅ Train/Val/Test split successful!")
+print("Train:", X_train.shape, "| Val:", X_val.shape, "| Test:", X_test.shape)
+# -----------------------------------------------
+# ✅ CELL 6 — Build Regression Pipeline
+# -----------------------------------------------
+
+numeric_transformer = Pipeline(steps=[
+    ('imputer', SimpleImputer(strategy='median')),
+    ('scaler', StandardScaler())
+])
+
+categorical_transformer = Pipeline(steps=[
+    ('imputer', SimpleImputer(strategy='most_frequent')),
+    ('onehot', OneHotEncoder(handle_unknown='ignore'))
+])
+
+preprocessor = ColumnTransformer(
+    transformers=[
+        ('num', numeric_transformer, numeric_cols),
+        ('cat', categorical_transformer, categorical_cols)
+    ]
+)
+
+reg_pipeline = Pipeline(steps=[
+    ('preprocessor', preprocessor),
+    ('regressor', RandomForestRegressor(
+        n_estimators=200,
+        random_state=42,
+        n_jobs=-1
+    ))
+])
+
+print("✅ Regression pipeline created successfully!")
+# -----------------------------------------------
+# ✅ CELL 7 — Train the model
+# -----------------------------------------------
+
+reg_pipeline.fit(X_train, y_reg_train)
+y_val_pred_reg = reg_pipeline.predict(X_val)
+
+print("🎉 Model training completed!")
+mae = mean_absolute_error(y_reg_val, y_val_pred_reg)
+mse = mean_squared_error(y_reg_val, y_val_pred_reg)
+rmse = np.sqrt(mse)   # ← FIXED
+r2 = r2_score(y_reg_val, y_val_pred_reg)
+
+print("✅ Regression Model Evaluation:")
+print(f"MAE  : {mae:.2f}")
+print(f"MSE  : {mse:.2f}")
+print(f"RMSE : {rmse:.2f}")
+print(f"R²   : {r2:.3f}")
+# -----------------------------------------------
+# ✅ CELL 9 — Final Visualization
+# -----------------------------------------------
+
+plt.figure(figsize=(7,7))
+plt.scatter(y_reg_val, y_val_pred_reg, alpha=0.4)
+plt.plot([y_reg_val.min(), y_reg_val.max()],
+         [y_reg_val.min(), y_reg_val.max()],
+         color='red', linewidth=2)
+
+plt.title("Predicted vs Actual Max EMI (Regression Model)")
+plt.xlabel("Actual EMI")
+plt.ylabel("Predicted EMI")
+plt.grid(True)
+plt.show()
+
+print("✅ Final EMI prediction plot generated successfully!")
+
